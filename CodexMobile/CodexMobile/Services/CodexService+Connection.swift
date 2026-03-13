@@ -410,6 +410,8 @@ extension CodexService {
                 return "Connection refused by relay server at \(attemptedURL)."
             case .posix(let code) where code == .ETIMEDOUT:
                 return "Connection timed out. Check server/network."
+            case .posix(let code) where code == .ECONNRESET:
+                return "Connection was reset. Retrying may fix temporary network instability."
             case .dns(let code):
                 return "Cannot resolve server host (\(code)). Check the relay URL."
             default:
@@ -418,7 +420,7 @@ extension CodexService {
         }
 
         if isRecoverableTransientConnectionError(error) {
-            return "Connection timed out. Check server/network."
+            return userFacingConnectFailureMessage(error)
         }
 
         return error.localizedDescription
@@ -466,14 +468,17 @@ extension CodexService {
 
         if let nwError = error as? NWError {
             if case .posix(let code) = nwError,
-               code == .ETIMEDOUT {
+               code == .ETIMEDOUT || code == .ECONNRESET {
                 return true
             }
         }
 
         let nsError = error as NSError
         return nsError.domain == NSPOSIXErrorDomain
-            && nsError.code == Int(POSIXErrorCode.ETIMEDOUT.rawValue)
+            && (
+                nsError.code == Int(POSIXErrorCode.ETIMEDOUT.rawValue)
+                    || nsError.code == Int(POSIXErrorCode.ECONNRESET.rawValue)
+            )
     }
 
     // Suppresses only background disconnect noise; foreground timeouts should still tell the user why sync stopped.
@@ -505,6 +510,11 @@ extension CodexService {
 
     func recoveryStatusMessage(for error: Error) -> String {
         if isRecoverableTransientConnectionError(error) {
+            if let nwError = error as? NWError,
+               case .posix(let code) = nwError,
+               code == .ECONNRESET {
+                return "Connection was reset. Retrying..."
+            }
             return "Connection timed out. Retrying..."
         }
         return "Reconnecting..."
@@ -515,6 +525,11 @@ extension CodexService {
             return "Connection was interrupted. Tap Reconnect to try again."
         }
         if isRecoverableTransientConnectionError(error) {
+            if let nwError = error as? NWError,
+               case .posix(let code) = nwError,
+               code == .ECONNRESET {
+                return "Connection was reset. Check server/network and try again."
+            }
             return "Connection timed out. Check server/network."
         }
         return error.localizedDescription

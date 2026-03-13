@@ -60,4 +60,35 @@ final class CodexServiceConnectionErrorTests: XCTestCase {
             "Connection was interrupted. Tap Reconnect to try again."
         )
     }
+
+    func testConnectionResetIsRecoverableAndGetsFriendlyCopy() {
+        let service = CodexService()
+        let error = NWError.posix(.ECONNRESET)
+
+        XCTAssertTrue(service.isRecoverableTransientConnectionError(error))
+        XCTAssertTrue(service.shouldTreatSendFailureAsDisconnect(error))
+        XCTAssertEqual(
+            service.userFacingConnectFailureMessage(error),
+            "Connection was reset. Check server/network and try again."
+        )
+        XCTAssertEqual(
+            service.recoveryStatusMessage(for: error),
+            "Connection was reset. Retrying..."
+        )
+    }
+
+    func testConnectionResetUsesFriendlyConnectErrorCopy() {
+        let service = CodexService()
+        let error = NWError.posix(.ECONNRESET)
+
+        XCTAssertEqual(
+            service.userFacingConnectError(
+                error: error,
+                attemptedURL: "wss://relay.example/session",
+                host: "relay.example"
+            ),
+            "Connection was reset. Retrying may fix temporary network instability."
+        )
+    }
+
 }
